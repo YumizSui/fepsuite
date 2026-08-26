@@ -3,6 +3,7 @@ import copy
 from dataclasses import dataclass
 import os
 import os.path
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -233,7 +234,6 @@ class DefaultProteinMutationGenerator:
                 res = reschainmap[r][c]
                 mutated = False
                 for m in mutations:
-                    print(repr((c,r)), repr(m))
                     if m.resid == r and (m.chain is None or m.chain == c):
                         if m.before_res is not None and m.before_res != res: # this check should not be necessary here
                             raise RuntimeError(f"Mutation ({m}) is not compatible with chain '{c}' resid {r}")
@@ -291,6 +291,11 @@ class DefaultProteinMutationGenerator:
         if difficult:
             with open("para_conf.zsh", "w") as ofh:
                 print(f"NREP={self.difficult_nrep}", file=ofh)
+
+    def prepare_full_system(self, fep_directory: str) -> Tuple[Path, Path]:
+        """Prepare the full system and return inputs for the reference system."""
+        directory = Path(fep_directory).resolve()
+        return directory / "fepbase.top", directory / "fepbase.pdb"
 
     @staticmethod
     def mut_name(mutstr: str):
@@ -375,6 +380,9 @@ class DefaultProteinMutationGenerator:
             log_with_color(f"ln -s ../{self.ff}.ff {self.ff}.ff")
             os.symlink(f"../{self.ff}.ff", f"{self.ff}.ff")
         check_call_verbose([f"{self.fepsuite}/feprest/fepgen/fepgen"] + f"-A ../{fepdir[0]}/conf.pdb -B ../{fepdir[1]}/conf.pdb -a ../{fepdir[0]}/topol_can.top -b ../{fepdir[1]}/topol_can.top -O fepbase.pdb -o fepbase.top --structureOA fepbase_A.pdb --structureOB fepbase_B.pdb --protein --honor-resnames --generate-restraint CA --disable-cmap-error".split())
+        os.chdir(curdir)
+        reference_topology, reference_structure = self.prepare_full_system(fepdirname)
+        os.chdir(fepdirname)
         self.solvate_curdir_conf_topology(self.solv)
         self.generate_para_conf(mutation_list_diff)
         log_with_color(f"cd ..")
@@ -391,7 +399,15 @@ class DefaultProteinMutationGenerator:
                 # use local force field file
                 log_with_color(f"ln -s ../{self.ff}.ff {self.ff}.ff")
                 os.symlink(f"../{self.ff}.ff", f"{self.ff}.ff")
-            check_call_verbose([self.python3, f"{self.fepsuite}/feprest/tools/selectres.py"] + f"../{fepdirname}/fepbase.top ../{fepdirname}/fepbase.pdb {m.resid} fepbase.top fepbase.pdb".split())
+            check_call_verbose([
+                self.python3,
+                f"{self.fepsuite}/feprest/tools/selectres.py",
+                str(reference_topology),
+                str(reference_structure),
+                str(m.resid),
+                "fepbase.top",
+                "fepbase.pdb",
+            ])
             self.solvate_curdir_conf_topology(self.solv_ref)
             self.generate_para_conf([m])
             log_with_color(f"cd ..")
@@ -399,11 +415,127 @@ class DefaultProteinMutationGenerator:
         
         return fepdirname, refdirs
 
+
+class LigandProteinMutationGenerator(DefaultProteinMutationGenerator):
+    """Prepare protein mutation FEP while retaining one unchanged ligand."""
+
+    def __init__(
+        self,
+        pdb: str,
+        gmx: str,
+        python3: str,
+        faspr: str,
+        fepsuite: str,
+        ff: str,
+        water_model: str,
+        solv: float,
+        solv_ref: float,
+        ion: float,
+        ion_positive: str,
+        ion_negative: str,
+        difficult_nrep: int,
+        ligand_parameters,
+    ):
+        super().__init__(
+            pdb,
+            gmx,
+            python3,
+            faspr,
+            fepsuite,
+            ff,
+            water_model,
+            solv,
+            solv_ref,
+            ion,
+            ion_positive,
+            ion_negative,
+            difficult_nrep,
+        )
+        self.ligand_parameters = ligand_parameters
+
+    @staticmethod
+    def _write_protein_input(input_path: Path, output_path: Path) -> None:
+        lines = []
+        has_protein_atom = False
+        with input_path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("HETATM"):
+                    continue
+                if line.startswith("ATOM  "):
+                    has_protein_atom = True
+                    residue_name = line[17:20].strip()
+                    try:
+                        seq1(residue_name)
+                    except RuntimeError as error:
+                        raise ValueError(
+                            "Protein--ligand mutation mode does not support "
+                            f"ATOM residue {residue_name!r}; provide a protein-only PDB"
+                        ) from error
+                if line.startswith("CONECT"):
+                    continue
+                lines.append(line)
+        content = "".join(lines)
+        if not has_protein_atom:
+            raise ValueError(f"No protein ATOM records found in {input_path}")
+        if not output_path.is_file() or output_path.read_text(encoding="utf-8") != content:
+            output_path.write_text(content, encoding="utf-8")
+
+    def generate_wt(self, input, output):
+        self._write_protein_input(Path(input), Path(output))
+
+    def generate_mutant(
+        self,
+        basepdbinfo: PDBInfoSummary,
+        ddir: str,
+        mutations: Sequence[Mutation],
+    ):
+        protein_input = Path(ddir).resolve() / "protein_input.pdb"
+        self._write_protein_input(Path(self.pdb), protein_input)
+        original_pdb = self.pdb
+        self.pdb = str(protein_input)
+        try:
+            super().generate_mutant(basepdbinfo, ddir, mutations)
+        finally:
+            self.pdb = original_pdb
+
+    def prepare_full_system(self, fep_directory: str) -> Tuple[Path, Path]:
+        try:
+            from .combine_ligand import combine_structure, combine_topology
+        except ImportError:
+            from combine_ligand import combine_structure, combine_topology
+
+        directory = Path(fep_directory).resolve()
+        protein_topology = directory / "fepbase_protein.top"
+        protein_structure = directory / "fepbase_protein.pdb"
+        shutil.copy2(directory / "fepbase.top", protein_topology)
+        shutil.copy2(directory / "fepbase.pdb", protein_structure)
+
+        parameters = self.ligand_parameters
+        for filename in ("fepbase.pdb", "fepbase_A.pdb", "fepbase_B.pdb"):
+            structure = directory / filename
+            if not structure.is_file():
+                continue
+            combined = structure.with_name(f"{structure.stem}_with_ligand.pdb")
+            combine_structure(structure, parameters.gro, combined)
+            combined.replace(structure)
+
+        combined_topology = directory / "fepbase_with_ligand.top"
+        combine_topology(
+            directory / "fepbase.top",
+            parameters.itp,
+            parameters.molecule_name,
+            combined_topology,
+            ligand_top=parameters.top,
+        )
+        combined_topology.replace(directory / "fepbase.top")
+        return protein_topology, protein_structure
+
+
 class ArgumentDefaultsHelpFormatterWithRawFormatter(argparse.ArgumentDefaultsHelpFormatter):
     def _fill_text(self, text, _width, indent):
         return ''.join(indent + line for line in text.splitlines(keepends=True))
 
-def argparse_options():
+def argparse_options(argv=None):
     parser = argparse.ArgumentParser(description="""Automatic mutation introduction and calculation preparation
     
     The mutation information in --mutation accepts following formats:
@@ -435,15 +567,117 @@ def argparse_options():
     parser.add_argument("--water-model", default="tip3p", type=str, help="Water model")
     parser.add_argument("--base-mut-separator", default="_", type=str, help="Separate base mutation and new mutation with this symbol")
 
-    parser.add_argument("--difficult-nrep", default=64, help="Num of replica on difficult (involving YFWP or charge-changing) cases")
+    parser.add_argument("--difficult-nrep", default=64, type=int, help="Num of replica on difficult (involving YFWP or charge-changing) cases")
 
-    return parser.parse_args()
+    ligand_group = parser.add_argument_group(
+        "protein--ligand mutation",
+        "Include one unchanged ligand in the full system; reference systems remain protein-only",
+    )
+    ligand_source = ligand_group.add_mutually_exclusive_group()
+    ligand_source.add_argument(
+        "--ligand-sdf",
+        help="Ligand SDF to parameterize with ACPYPE",
+    )
+    ligand_source.add_argument(
+        "--ligand-itp",
+        help="Existing ligand ITP",
+    )
+    ligand_group.add_argument(
+        "--ligand-gro",
+        help="Existing ligand GRO; required with --ligand-itp",
+    )
+    ligand_group.add_argument(
+        "--ligand-top",
+        help="Optional topology containing ligand atom types",
+    )
+    ligand_group.add_argument(
+        "--ligand-charge",
+        type=int,
+        help="Formal charge for ACPYPE; inferred with RDKit when omitted",
+    )
+    ligand_group.add_argument(
+        "--ligand-basename",
+        help="ACPYPE basename and expected ligand moleculetype",
+    )
+    ligand_group.add_argument(
+        "--ligand-parameter-dir",
+        default="ligand_parameters",
+        help="Directory for cached ACPYPE output",
+    )
+    ligand_group.add_argument(
+        "--ligand-atom-type",
+        choices=("gaff", "gaff2", "amber", "amber2"),
+        default="gaff2",
+        help="ACPYPE atom-type family",
+    )
+    ligand_group.add_argument(
+        "--ligand-charge-method",
+        choices=("bcc", "gas", "user"),
+        default="bcc",
+        help="ACPYPE charge method",
+    )
+    ligand_group.add_argument(
+        "--acpype",
+        default="acpype",
+        help="ACPYPE executable",
+    )
+
+    args = parser.parse_args(argv)
+    if args.ligand_itp and not args.ligand_gro:
+        parser.error("--ligand-gro is required with --ligand-itp")
+    if args.ligand_gro and not args.ligand_itp:
+        parser.error("--ligand-gro requires --ligand-itp")
+    if args.ligand_top and not args.ligand_itp:
+        parser.error("--ligand-top requires --ligand-itp")
+    if (args.ligand_charge is not None or args.ligand_basename) and not args.ligand_sdf:
+        parser.error("--ligand-charge and --ligand-basename require --ligand-sdf")
+    return args
+
+
+def create_generator(args):
+    common = (
+        args.pdb,
+        args.gmx,
+        args.python3,
+        args.faspr,
+        args.fepsuite,
+        args.ff,
+        args.water_model,
+        args.solv,
+        args.solv_ref,
+        args.ion,
+        args.ion_positive,
+        args.ion_negative,
+        args.difficult_nrep,
+    )
+    if not (args.ligand_sdf or args.ligand_itp):
+        return DefaultProteinMutationGenerator(*common)
+
+    try:
+        from .ligand_param import parameterize_ligand, use_existing_parameters
+    except ImportError:
+        from ligand_param import parameterize_ligand, use_existing_parameters
+
+    if args.ligand_sdf:
+        parameters = parameterize_ligand(
+            args.ligand_sdf,
+            args.ligand_parameter_dir,
+            acpype_executable=args.acpype,
+            net_charge=args.ligand_charge,
+            basename=args.ligand_basename,
+            atom_type=args.ligand_atom_type,
+            charge_method=args.ligand_charge_method,
+        )
+    else:
+        parameters = use_existing_parameters(
+            args.ligand_itp,
+            args.ligand_gro,
+            top_path=args.ligand_top,
+        )
+    return LigandProteinMutationGenerator(*common, ligand_parameters=parameters)
 
 if __name__ == "__main__":
     args = argparse_options()
-    generator = DefaultProteinMutationGenerator(args.pdb, args.gmx, args.python3, args.faspr, args.fepsuite,
-                                                args.ff, args.water_model,
-                                                args.solv, args.solv_ref, args.ion, args.ion_positive, args.ion_negative,
-                                                args.difficult_nrep)
+    generator = create_generator(args)
     dirname, refdirs = generator.generate(args.mutation, args.mutation, base_muts=args.base_mutation, base_name=args.base_mutation, base_mut_separator=args.base_mut_separator)
     print(f"Successfully generated FEP-ed structure on \"{dirname}\" and {refdirs}")

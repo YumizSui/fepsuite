@@ -191,6 +191,45 @@ The fourth, `wt_L99A_ref` contains the "reference state", where proteins are cut
 
 [^2]: `prep_mutation_fep.py` tries to reuse the intermediate files to reduce the number of calls to commands such as `gmx grompp`. While this is harmless for typical uses, if you want to regenerate files with different parameters (water models, thickness, ions, etc.), you need to clean directories to force regenerating files, e.g. `rm -rf wt L99A wt_L99A`.
 
+### Protein mutation with an unchanged ligand
+
+To retain one ligand in the full protein-mutation system, provide either an
+SDF file for ACPYPE or an existing ITP/GRO pair. The ligand coordinates must
+already be in the same coordinate frame as the input protein PDB. All HETATM
+records in the protein PDB are excluded before FASPR and `pdb2gmx`; ligand
+coordinates are then inserted from the SDF-derived or supplied GRO file.
+
+For ACPYPE parameterization:
+
+````sh
+python3 /path/to/fepsuite/feprest/tools/prep_mutation_fep.py \
+  --faspr /path/to/FASPR/FASPR \
+  --pdb protein.pdb --mutation A:N167A --ff amber14sb_OL15_fs1 \
+  --ligand-sdf ligand.sdf --ligand-charge 0 --ligand-basename LIG
+````
+
+ACPYPE, Open Babel, and the ACPYPE/AmberTools runtime libraries must be
+available. If `--ligand-charge` is omitted, RDKit is required to infer the
+formal charge. The default ACPYPE model is GAFF2 with AM1-BCC charges; use
+`--ligand-atom-type` and `--ligand-charge-method` to select another supported
+ACPYPE mode.
+
+For existing parameters:
+
+````sh
+python3 /path/to/fepsuite/feprest/tools/prep_mutation_fep.py \
+  --faspr /path/to/FASPR/FASPR \
+  --pdb protein.pdb --mutation A:N167A --ff amber14sb_OL15_fs1 \
+  --ligand-itp ligand_GMX.itp --ligand-gro ligand_GMX.gro \
+  --ligand-top ligand_GMX.top
+````
+
+`--ligand-top` is needed when atom-type definitions are stored in the ACPYPE
+TOP rather than the ITP. The script checks ITP/GRO atom count and name order,
+rejects conflicting atom types, and adds exactly one ligand before solvent in
+the topology and structure. The mutation reference system remains
+protein-only.
+
 ### Copy FEP input file to remote server
 
 ```sh
