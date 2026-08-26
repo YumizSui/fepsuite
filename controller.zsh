@@ -209,9 +209,17 @@ case $(job_get_mode) in
         if [[ -z $SKIP_GROMACS_CHECK ]]; then
             source $GROMACS_DIR/bin/GMXRC.zsh
 
-            # Currently all pipeline uses replica exchange (single precision), so we assume gmx_mpi exists.
-            GMX=${GMX:-$(which gmx_mpi)}
-            GMX_MPI=${GMX_MPI:-$(which gmx_mpi)}
+            if [[ -z $GMX ]]; then
+                GMX=$(command -v gmx 2>/dev/null)
+                [[ -n $GMX ]] || GMX=$(command -v gmx_mpi 2>/dev/null)
+            fi
+            if [[ -z $GMX_MPI ]]; then
+                GMX_MPI=$(command -v gmx_mpi 2>/dev/null)
+            fi
+            if [[ -z $GMX ]] || [[ -z $GMX_MPI ]]; then
+                echo "Both GROMACS preprocessing and MPI executables are required" 1>&2
+                exit 1
+            fi
         fi
 
         # typically you need nothing to do in this part
@@ -249,5 +257,4 @@ case $(job_get_mode) in
         exit 1
     ;;
 esac
-
 

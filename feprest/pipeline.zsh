@@ -11,44 +11,20 @@ fi
 shift
 shift
 
+if [[ -n $FEPREST_ROOT ]]; then
+    source "$FEPREST_ROOT/pipeline_helpers.zsh"
+else
+    source "${0:A:h}/pipeline_helpers.zsh"
+fi
+
 #-------- subroutines for production run
 mdrun_find_possible_np() {
     least_unit=$1
     shift
     args=($@)
-    log_basename="" || true
-    #set +e
-    is_log=0
-    multidir=()
-    for arg in $args; do
-        if [[ $is_log = 1 ]]; then
-            log_basename=$arg
-        elif [[ $is_multidir = 1 ]]; then
-            multidir+=$arg
-        fi
-        case $arg in
-            -deffnm|-l)
-                is_log=1
-                ;;
-            -multidir)
-                is_multidir=1
-                ;;
-            -*)
-                is_multidir=0
-                is_log=0
-                ;;
-            *)
-                ;;
-        esac
-    done
-    case $log_basename in
-        *.log)
-            log_basename=${log_basename%%.log}
-            ;;
-    esac
-    if [[ -z $multidir ]]; then
-        multidir=(.)
-    fi
+    parse_mdrun_arguments "${args[@]}" || exit $ERRORCODE
+    log_basename=$MDRUN_LOG_BASENAME
+    multidir=("${MDRUN_MULTIDIR[@]}")
     if [[ -n $PROCS_SAVED ]]; then
         NP=$PROCS_SAVED
     else
@@ -65,13 +41,18 @@ mdrun_find_possible_np() {
             # fail to run. Check log file to see whether it is domain decomposition problem
             domain_error=0
             for d in $multidir; do
-                if tail -20 $log_basename.log | grep -q -i "\\(domain\\|prime\\)"; then
+                if [[ $d == . ]] || [[ $log_basename == /* ]]; then
+                    logfile="$log_basename.log"
+                else
+                    logfile="$d/$log_basename.log"
+                fi
+                if [[ -f $logfile ]] && tail -20 "$logfile" | grep -qi -e domain -e prime; then
                     domain_error=1
                 fi
             done
-            if (( domain_error = 0 )); then
+            if (( domain_error == 0 )); then
                 echo "Error: domain-unrelated error"
-                exit $ERRORCODE 
+                exit $ERRORCODE
             fi
             PREVNP=$NP
             # round up
@@ -120,7 +101,7 @@ wait_if_needed ()
         for i in {0..$((NREP - 1))}; do
             mrundir=$workdir/rep$i
             if [[ ! -e $mrundir/$logfile ]] || [[ $(tail -1 $mrundir/$logfile) != Exit_success ]]; then
-                echo $4 1>&2
+                echo "$errmsg" 1>&2
                 false    # set -x fails here
             fi
         done
@@ -392,4 +373,3 @@ main() {
 }
 
 main
-
