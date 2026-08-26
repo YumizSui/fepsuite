@@ -283,6 +283,33 @@ multiple end-time cutoffs. Run `python3 feprest/bar_deltae.py --help` for the
 available options. Overlapping checkpoint restarts are resolved in favor of
 the latest monotonic segment.
 
+### Archiving and cleaning completed results
+
+`archive_results.py` replaces deletion-first cleanup scripts. It requires
+pipeline stage 8 by default, a finite final BAR record, and a valid energy
+record in `deltae.xvg` for every contiguous replica. It writes a SHA-256
+manifest and verifies every archived byte before it reports success. Planning
+is read-only:
+
+```sh
+python3 feprest/archive_results.py plan wt_L99A
+```
+
+Create an archive in a separate directory with:
+
+```sh
+python3 feprest/archive_results.py archive wt_L99A \
+  --archive-dir /path/to/result_archives
+python3 feprest/archive_results.py verify \
+  /path/to/result_archives/wt_L99A.fepsuite-results.tar.gz
+```
+
+Nothing in the calculation directory is deleted by those commands. Optional
+pruning is limited to exact relative paths named with `--prune`; every byte
+under those paths is added to and verified in the archive first. Pruning also
+requires `--confirm-prune` to exactly equal the resolved calculation path.
+Use `--reference` for reference calculations without A/B endpoint structures.
+
 [^3]: Eriksson AE, Baase WA and Matthews BW. J. Mol. Biol. 229, 747-769 (1993). If you are going to look into the article, please note the sign is the opposite because Eriksson et al. considered the free-energy difference of *unfolding*.
 
 ## Advanced guide: preparing FEP/REST input manually
