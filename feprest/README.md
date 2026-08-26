@@ -77,6 +77,18 @@ Usage: ./FASPR -i input.pdb -o output.pdb
 [-s sequence.txt] to load a sequence file
 ````
 
+To generate only a repacked mutant PDB without preparing a full FEP system,
+use the standalone helper:
+
+````sh
+python3 /path/to/fepsuite/feprest/tools/make_mutated_pdb.py \
+  --pdb input.pdb --mut A:L99A --faspr /path/to/FASPR/FASPR \
+  --out L99A.pdb --workdir L99A-build
+````
+
+An empty `--mut` value repacks the wild-type sequence. The helper validates
+the mutation against the input PDB before invoking FASPR.
+
 [^1]: You can use - and devs are actually using - other softwares to generate mutated structures, e.g. [pymol](https://pymol.org/), [MODELLER](https://salilab.org/modeller/), [AlphaFold2](https://github.com/deepmind/alphafold), or [PDBfixer](https://github.com/openmm/pdbfixer), to name a few. See the advanced guide for the manual mutagenesis process. 
 
 ### Preparation 3: (remote) preparing python libraries

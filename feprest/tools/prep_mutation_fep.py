@@ -10,7 +10,10 @@ import sys
 import warnings
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-from mutation import HashableMutations, Mutation, parse_mutations
+try:
+    from .mutation import HashableMutations, Mutation, parse_mutations
+except ImportError:
+    from mutation import HashableMutations, Mutation, parse_mutations
 
 @dataclass
 class PDBInfoSummary:
