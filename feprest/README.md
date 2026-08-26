@@ -83,14 +83,14 @@ Usage: ./FASPR -i input.pdb -o output.pdb
 
 If you are using supercomputer, you need to run this on on remote side.
 
-Before running the pipeline, prepare mdtraj and pymbar (ver 3.0.3) package for python3.
+Before running the pipeline, prepare mdtraj and pymbar for python3.
 ```sh
 pip3 install numpy cython==0.29.37 --user
-pip3 install mdtraj pymbar==3.0.3 --user
+pip3 install mdtraj pymbar --user
 python3 -c "import mdtraj"   # checks whether it works correctly
 ```
 Newer `cython` (>=3.0) changed the interface significantly and `mdtraj` does not work with the new one.
-`pymbar` must be `3.0.3` because `pymbar` frequently changes the API within minor version update. (We are planning to remove `pymbar` dependency in the future.)
+The BAR analysis supports both the pymbar 3 and pymbar 4 APIs.
 
 ### Preparation 4: (remote) compiling patched GROMACS
 
@@ -225,6 +225,12 @@ runs stage 3, waits the completion of stage 3, then runs stage 4 of `wt_L99A`. Y
 ### Understanding output
 
 If everything works fine, output should be generated at `wt_L99A/bar1.log` and `wt_L99A_ref/bar1.log`. The final line of each log file represents the free-energy change. By subtracting the reference state from the calculation (such like `wt_L99A/bar1.log` - `wt_L99A_ref/bar1.log`), you will get the free-energy change upon mutation. If the calculation goes without the problem it should be something around +3-8 kcal/mol, i.e. L99A is predicted to destabilize the protein significantly. Note the experimental value for the free-energy difference of folding is +4.5 kcal/mol.[^3]
+
+`bar_deltae.py` can also read `deltae.xvg` files directly from a tar archive,
+discard a specified equilibration interval, and write a convergence table for
+multiple end-time cutoffs. Run `python3 feprest/bar_deltae.py --help` for the
+available options. Overlapping checkpoint restarts are resolved in favor of
+the latest monotonic segment.
 
 [^3]: Eriksson AE, Baase WA and Matthews BW. J. Mol. Biol. 229, 747-769 (1993). If you are going to look into the article, please note the sign is the opposite because Eriksson et al. considered the free-energy difference of *unfolding*.
 
