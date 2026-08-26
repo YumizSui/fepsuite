@@ -7,5 +7,6 @@ results-*.pickle
 bar_time_series.csv
 .rbfe_build/
 rbfe_run/
+rbfe_analysis/
 *.fepsuite-results.tar.gz
 FEPSUITE_ARCHIVED.json

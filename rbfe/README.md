@@ -72,5 +72,21 @@ A/B reference structures expected by FEP/REST. Copy and configure
 the two directories as separate FEP/REST jobs. The relative binding result is
 the complex-leg free-energy change minus the solvent-leg free-energy change.
 
+After both legs of every edge have a final `bar1.log`, fit the ligand network
+with all available edges:
+
+```bash
+python3 -m rbfe.analyze_results rbfe_run/*_to_*.tsv \
+  --reference-ligand ligandA --output rbfe_analysis
+```
+
+The analysis propagates independent complex/solvent BAR uncertainties and uses
+a weighted least-squares network fit. It writes ligand values, per-edge fitted
+values and residuals, and cycle consistency statistics. It does not select a
+single shortest path. A high standardized residual or reduced chi-square is a
+diagnostic of inconsistent edges, not a reason to silently discard them.
+The analysis output directory must be new or empty; existing results are not
+overwritten.
+
 Existing edge directories are never overwritten. Use a new output directory,
 or explicitly remove an obsolete generated directory after reviewing it.
