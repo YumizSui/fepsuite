@@ -1,4 +1,7 @@
-*.pyc
+__pycache__/
+*.py[cod]
 *.o
-.vscode
+.vscode/
 feprest/fepgen/fepgen
+results-*.pickle
+bar_time_series.csv
