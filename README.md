@@ -15,6 +15,9 @@ FEP-suite is a collection of programs for calculating various free energy differ
 
 Under both directory named `abfe` and `feprest` you can see README.md corresponding to each pipeline and how to use. Have fun!
 
+Ligand relative binding free-energy transformations can be prepared for the
+FEP/REST pipeline with the validated [RBFE preparation utility](rbfe/README.md).
+
 Note the program is currently in "beta" version.
 
 # License

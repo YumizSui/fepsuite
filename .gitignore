@@ -5,3 +5,5 @@ __pycache__/
 feprest/fepgen/fepgen
 results-*.pickle
 bar_time_series.csv
+.rbfe_build/
+rbfe_run/
