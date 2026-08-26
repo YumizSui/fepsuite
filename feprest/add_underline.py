@@ -3,6 +3,18 @@ import mdtraj
 import argparse
 from collections import defaultdict
 
+
+def residues_for_atoms(topology, atom_indices):
+    return {topology.atom(index).residue for index in atom_indices}
+
+
+def select_extra_residues(topology, selection, target_atoms):
+    if not selection:
+        return set()
+    selected_atoms = set(topology.select(selection)) & set(target_atoms)
+    return residues_for_atoms(topology, selected_atoms)
+
+
 def main(args):
     confname = args.structure
     topname = args.topology
@@ -77,10 +89,14 @@ def main(args):
     rest_residues = set()
     rest_atoms = set()
 
-    # list residues that need to be RESTed
-    for n in neighbors:
-        res = gro.topology.atom(n).residue
-        rest_residues.add(res)
+    rest_residues.update(residues_for_atoms(gro.topology, neighbors))
+    rest_residues.update(
+        select_extra_residues(
+            gro.topology,
+            args.extra_selection,
+            protein,
+        )
+    )
     
     # list atoms that need to be perturbed
     for r in rest_residues:
@@ -135,6 +151,11 @@ def parse_args():
                         help='Residues having atoms within (this value) nm from perturbed atoms are "hot" region in REST2')
     parser.add_argument('--ignore-perturbing-multiple-molecules', action='store_true', default=False,
                         help='Perturbing multiple molecules typically mean something is wrong and forbidden by default. With this flag this script ignores the case.')
+    parser.add_argument(
+        '--extra-selection',
+        default='',
+        help='Additional mdtraj selection to include in the REST2 region; restricted to --target-molecule',
+    )
 
     args = parser.parse_args()
     return args
@@ -142,4 +163,3 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
     main(args)
-
